@@ -343,7 +343,7 @@ Três ressalvas que continuam de pé:
 
 ## 11. Como isso convive com o cliente atual
 
-Os dois falam com o mesmo servidor e podem ficar no ar ao mesmo tempo, inclusive na mesma conta. O repositório ganha `app/` ao lado de `client/` e `server/`; a esteira de deploy do servidor não muda, e o Flutter entra com workflows próprios (J1–J3), do mesmo jeito que `check-client.yml` e `build-windows.yml` cuidam do Tauri hoje.
+Os dois falam com o mesmo servidor e podem ficar no ar ao mesmo tempo, inclusive na mesma conta. O repositório ganha `app/` ao lado de `client/` e `server/`; a esteira de deploy do servidor não muda, e o Flutter entra com workflows próprios (J1–J3), do mesmo jeito que `check-client.yml` e `build-client.yml` cuidam do Tauri hoje.
 
 ---
 

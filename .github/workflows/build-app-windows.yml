@@ -1,6 +1,6 @@
 name: Build Flutter client (Windows)
 
-# Same shape as build-windows.yml does for the Tauri client: a manual run
+# Same shape as build-client.yml does for the Tauri client: a manual run
 # publishes to a rolling "app-dev" draft pre-release so the newest build is
 # always behind one link, and an `app-v*` tag cuts a proper versioned one.
 # Either way the zip is attached as a workflow artifact.

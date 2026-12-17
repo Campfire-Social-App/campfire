@@ -206,7 +206,7 @@ Portas que precisam estar abertas: 443/TCP+UDP e 80/TCP (Caddy e o desafio do AC
 
 ---
 
-## Distribuição do cliente (Windows)
+## Distribuição do cliente (Windows e Linux)
 
 O cliente se atualiza sozinho. O [updater do Tauri](https://tauri.app/plugin/updater/)
 checa por versão nova na abertura e a cada 6 horas — a janela fecha para a
@@ -215,7 +215,8 @@ release. Quando há uma, um toast oferece atualizar; aceitando, o instalador
 NSIS roda em modo `passive` (barra de progresso, sem cliques) e o app reabre já
 atualizado.
 
-Duas trilhas no [Build Windows client](.github/workflows/build-windows.yml):
+Cada release traz o instalador NSIS do Windows e o AppImage e o `.deb` do
+Linux. Elas vêm de duas trilhas no [Build desktop client](.github/workflows/build-client.yml):
 
 | Trilha | O que produz | Alimenta o auto-update? |
 | :--- | :--- | :--- |
