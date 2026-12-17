@@ -23,9 +23,6 @@ on:
   push:
     tags:
       - "client-v*"
-    # TEMPORÁRIO: só para testar o build Linux antes do merge. Remover.
-    branches:
-      - ci/linux-client-build
 
 jobs:
   prepare:
@@ -127,8 +124,8 @@ jobs:
           # contra aqueles headers).
           - name: Linux
             runner: ubuntu-24.04
-            # O updater no Linux só sabe trocar AppImage; o .deb vai junto
-            # para quem prefere instalar pelo gerenciador de pacotes.
+            # AppImage para rodar sem instalar, .deb para quem prefere o
+            # gerenciador de pacotes. Os dois entram no latest.json.
             args: "--bundles appimage,deb"
 
     steps:

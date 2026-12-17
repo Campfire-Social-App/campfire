@@ -213,9 +213,7 @@ checa por versão nova na abertura e a cada 6 horas — a janela fecha para a
 bandeja, então uma sessão dura dias e checar só no boot perderia quase toda
 release. Quando há uma, um toast oferece atualizar; aceitando, o instalador
 NSIS roda em modo `passive` (barra de progresso, sem cliques) e o app reabre já
-atualizado. No Linux quem se atualiza é o AppImage; o `.deb` sai na mesma
-release para quem prefere instalar pelo gerenciador de pacotes, e esse
-pacote fica de fora do auto-update.
+atualizado.
 
 Cada release traz o instalador NSIS do Windows e o AppImage e o `.deb` do
 Linux. Elas vêm de duas trilhas no [Build desktop client](.github/workflows/build-client.yml):
