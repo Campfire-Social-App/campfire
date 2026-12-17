@@ -1,0 +1,222 @@
+name: Build desktop client
+
+# Duas trilhas, de propósito:
+#
+# - `workflow_dispatch` publica na pre-release rolante "campfire-dev", que
+#   continua sendo draft. É o link de teste manual, e **não** alimenta o
+#   auto-update — build de dev empurrado para a máquina de todo mundo é
+#   exatamente como se quebra o cliente de um usuário.
+# - Uma tag `client-v*` corta a release versionada de verdade (publicada, não
+#   draft) e republica o `latest.json` na tag fixa `client-latest`, que é o
+#   endpoint que o updater consulta.
+#
+# O `latest.json` mora numa tag própria em vez de sair por
+# `releases/latest/download/...` porque o GitHub só tem uma "latest release"
+# por repositório — e este repo também corta releases `app-v*` do cliente
+# Flutter, que roubariam esse endereço.
+#
+# Cada plataforma builda no seu runner e sobe para a mesma release. A release
+# é criada antes, num job só, porque dois jobs criando ao mesmo tempo podem
+# deixar duas drafts com a mesma tag.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "client-v*"
+
+jobs:
+  prepare:
+    name: Preparar release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      release_id: ${{ steps.release.outputs.id }}
+      tag: ${{ steps.meta.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine release tag
+        id: meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/client-v* ]]; then
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "name=Campfire ${GITHUB_REF_NAME#client-v}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+            echo "draft=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=campfire-dev" >> "$GITHUB_OUTPUT"
+            echo "name=Campfire (dev build)" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+            echo "draft=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # O updater compara exatamente a versão do tauri.conf.json com a que o
+      # cliente instalado tem. Uma tag que não bate com ela publicaria uma
+      # release "nova" que ninguém baixa — falha aqui, com a diferença na tela,
+      # em vez de silenciosamente.
+      - name: Check the tag matches the declared version
+        if: startsWith(github.ref, 'refs/tags/client-v')
+        working-directory: client
+        run: |
+          tag_version="${GITHUB_REF_NAME#client-v}"
+          conf_version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          pkg_version=$(node -p "require('./package.json').version")
+          cargo_version=$(grep -m1 '^version = ' src-tauri/Cargo.toml | cut -d'"' -f2)
+
+          status=0
+          for pair in "tauri.conf.json:$conf_version" "package.json:$pkg_version" "Cargo.toml:$cargo_version"; do
+            file="${pair%%:*}"
+            version="${pair#*:}"
+            if [[ "$version" != "$tag_version" ]]; then
+              echo "::error::$file diz $version, mas a tag é $tag_version"
+              status=1
+            fi
+          done
+          exit $status
+
+      # Reaproveita a release se ela já existe (a draft rolante, ou um re-run
+      # da mesma tag). A listagem inclui drafts, que a busca por tag não acha.
+      - name: Find or create the release
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          NAME: ${{ steps.meta.outputs.name }}
+          DRAFT: ${{ steps.meta.outputs.draft }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)
+          if [[ -z "$id" ]]; then
+            id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" \
+              -f tag_name="$TAG" \
+              -f target_commitish="$GITHUB_SHA" \
+              -f name="$NAME" \
+              -f body="Build automático via GitHub Actions." \
+              -F draft="$DRAFT" \
+              -F prerelease="$PRERELEASE" \
+              --jq .id)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+    strategy:
+      # Uma plataforma quebrada não deve jogar fora o build da outra — o
+      # ponteiro do updater só anda se as duas passarem, de qualquer forma.
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            runner: windows-latest
+            # O tauri.conf.json já pede NSIS.
+            args: ""
+          # 22.04 em vez de ubuntu-latest: o AppImage carrega a glibc do
+          # runner como piso, então buildar no mais antigo suportado é o que
+          # faz ele abrir no maior número de distros.
+          - name: Linux
+            runner: ubuntu-22.04
+            # O updater no Linux só sabe trocar AppImage; o .deb vai junto
+            # para quem prefere instalar pelo gerenciador de pacotes.
+            args: "--bundles appimage,deb"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # WebKitGTK e o appindicator são o que o Tauri precisa no Linux; o resto
+      # é do xcap, que captura tela por X11 (xcb/xrandr) e por Wayland
+      # (PipeWire via portal do D-Bus) — libclang porque o binding do
+      # PipeWire é gerado com bindgen.
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config file patchelf \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libssl-dev libxdo-dev \
+            libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev \
+            libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client/src-tauri -> target
+
+      - name: Install frontend dependencies
+        working-directory: client
+        run: npm ci
+
+      # Cada job mescla a sua plataforma no `latest.json` da release, então ao
+      # fim dos dois ele tem Windows e Linux.
+      - name: Build Tauri app
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Assina os artefatos de update. Com `createUpdaterArtifacts` ligado
+          # o build falha sem isto, então vale para as duas trilhas.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: client
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          args: ${{ matrix.args }}
+          uploadWorkflowArtifacts: true
+
+  # O `latest.json` aponta para os assets da release versionada, que são
+  # permanentes — a tag `client-latest` guarda só o ponteiro. Ela nasce como
+  # pre-release para não roubar o selo de "Latest" da release de verdade; o
+  # download direto por URL funciona igual.
+  publish-updater:
+    name: Apontar o updater para esta release
+    needs: [prepare, build]
+    if: startsWith(github.ref, 'refs/tags/client-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Point the updater at this release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh release download "$TAG" --pattern latest.json --dir . --clobber
+
+          # Os dois jobs de build mesclam o mesmo arquivo; se terminarem quase
+          # juntos, um pode sobrescrever o outro. Publicar um manifesto sem uma
+          # plataforma deixaria esses clientes parados na versão antiga sem
+          # aviso — melhor falhar aqui. Re-rodar o build que falta remescla.
+          status=0
+          for platform in windows-x86_64 linux-x86_64; do
+            if ! jq -e --arg p "$platform" '.platforms[$p]' latest.json > /dev/null; then
+              echo "::error::latest.json não tem $platform — re-rode o build dessa plataforma"
+              status=1
+            fi
+          done
+          [[ $status -eq 0 ]] || exit $status
+
+          if ! gh release view client-latest > /dev/null 2>&1; then
+            gh release create client-latest \
+              --title "Updater manifest" \
+              --notes "Ponteiro do auto-update para a release estável mais recente. Não baixe daqui — use a release versionada." \
+              --prerelease
+          fi
+          gh release upload client-latest latest.json --clobber
