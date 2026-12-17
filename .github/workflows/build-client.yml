@@ -120,11 +120,13 @@ jobs:
             runner: windows-latest
             # O tauri.conf.json já pede NSIS.
             args: ""
-          # 22.04 em vez de ubuntu-latest: o AppImage carrega a glibc do
-          # runner como piso, então buildar no mais antigo suportado é o que
-          # faz ele abrir no maior número de distros.
+          # Fixado em vez de ubuntu-latest: o AppImage carrega a glibc do
+          # runner como piso, então trocar de imagem muda em quais distros ele
+          # abre. 24.04 e não 22.04 porque o PipeWire 0.3.48 da 22.04 é velho
+          # demais para os bindings que o xcap usa (libspa 0.10 não compila
+          # contra aqueles headers).
           - name: Linux
-            runner: ubuntu-22.04
+            runner: ubuntu-24.04
             # O updater no Linux só sabe trocar AppImage; o .deb vai junto
             # para quem prefere instalar pelo gerenciador de pacotes.
             args: "--bundles appimage,deb"
