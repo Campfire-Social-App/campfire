@@ -23,6 +23,9 @@ on:
   push:
     tags:
       - "client-v*"
+    # TEMPORÁRIO: só para testar o build Linux antes do merge. Remover.
+    branches:
+      - ci/linux-client-build
 
 jobs:
   prepare:
